@@ -1,0 +1,292 @@
+{% extends "base.html" %}
+
+{% block title %}Витрина подписок{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Ваши подписки</h1>
+    <div class="header-actions">
+        <button class="btn btn-primary" onclick="detectSubscriptions()">
+            🔍 Найти подписки
+        </button>
+        <button class="btn btn-secondary" onclick="exportToExcel()">
+            📊 Экспорт в Excel
+        </button>
+    </div>
+</div>
+
+<!-- Фильтры -->
+<div class="filters">
+    <div class="filter-group">
+        <label>Категория:</label>
+        <select id="categoryFilter" onchange="filterSubscriptions()">
+            <option value="all">Все</option>
+            <option value="entertainment">Развлечения</option>
+            <option value="education">Образование</option>
+            <option value="cloud">Облако</option>
+            <option value="ai">ИИ-сервисы</option>
+        </select>
+    </div>
+    <div class="filter-group">
+        <label>Сортировка:</label>
+        <select id="sortFilter" onchange="filterSubscriptions()">
+            <option value="confidence">По уверенности</option>
+            <option value="amount">По сумме</option>
+            <option value="date">По дате списания</option>
+        </select>
+    </div>
+    <div class="filter-group">
+        <input type="text" id="searchFilter" placeholder="🔍 Поиск..." oninput="filterSubscriptions()">
+    </div>
+</div>
+
+<!-- Статистика -->
+<div class="stats">
+    <div class="stat-card">
+        <div class="stat-value">{{ subscriptions|length }}</div>
+        <div class="stat-label">Активных подписок</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ "%.0f"|format(subscriptions|sum(attribute='amount')) }} ₽</div>
+        <div class="stat-label">В месяц</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ "%.0f"|format(subscriptions|sum(attribute='amount') * 12) }} ₽</div>
+        <div class="stat-label">В год</div>
+    </div>
+    <div class="stat-card warning">
+        <div class="stat-value">{{ subscriptions|selectattr('is_trial')|list|length }}</div>
+        <div class="stat-label">Пробных периодов</div>
+    </div>
+</div>
+
+<!-- Уведомления -->
+{% set trial_subs = subscriptions|selectattr('is_trial')|list %}
+{% if trial_subs %}
+<div class="notifications">
+    <h3>⚠️ Важные уведомления</h3>
+    {% for sub in trial_subs %}
+    <div class="notification-item">
+        <strong>{{ sub.name }}</strong>: {{ sub.trial_status if sub.trial_status else 'Пробный период активен' }}
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<!-- Подписки -->
+<div class="subscriptions-grid" id="subscriptionsGrid">
+    {% for subscription in subscriptions %}
+    <div class="subscription-card" 
+         data-id="{{ subscription.id }}"
+         data-category="{{ subscription.category if subscription.category else 'entertainment' }}"
+         data-amount="{{ subscription.amount }}"
+         data-confidence="{{ subscription.confidence }}"
+         data-name="{{ subscription.name|lower }}">
+        
+        <div class="card-header">
+            <div class="card-title">
+                <h3>{{ subscription.name }}</h3>
+                <span class="category-badge">{{ subscription.category if subscription.category else 'entertainment' }}</span>
+            </div>
+            <span class="confidence-badge" 
+                  style="background: {{ 'green' if subscription.confidence >= 0.8 else 'orange' if subscription.confidence >= 0.6 else 'red' }}">
+                {{ "%.0f"|format(subscription.confidence * 100) }}%
+            </span>
+        </div>
+        
+        <div class="card-body">
+            <div class="info-row">
+                <span class="label">💰 Сумма:</span>
+                <span class="value">{{ "%.2f"|format(subscription.amount) }} ₽/мес</span>
+            </div>
+            <div class="info-row">
+                <span class="label">📅 Следующее списание:</span>
+                <span class="value">{{ subscription.next_payment_date.strftime('%d.%m.%Y') if subscription.next_payment_date else 'Неизвестно' }}</span>
+            </div>
+            <div class="info-row">
+                <span class="label">🔄 Периодичность:</span>
+                <span class="value">Каждые {{ subscription.frequency_days }} дней</span>
+            </div>
+            <div class="info-row">
+                <span class="label">📊 Транзакций:</span>
+                <span class="value">{{ subscription.transaction_count }}</span>
+            </div>
+            
+            {% if subscription.trial_status %}
+            <div class="alert alert-warning">
+                {{ subscription.trial_status }}
+            </div>
+            {% endif %}
+            
+            {% if subscription.price_change_info %}
+            <div class="alert alert-info">
+                {{ subscription.price_change_info }}
+            </div>
+            {% endif %}
+        </div>
+        
+        <div class="card-actions">
+            <a href="/subscription/{{ subscription.id }}" class="btn btn-secondary">📋 Подробнее</a>
+            <button class="btn btn-danger" onclick="hideSubscription({{ subscription.id }})">
+                🙈 Скрыть
+            </button>
+            <button class="btn btn-outline" onclick="rejectSubscription({{ subscription.id }})">
+                ❌ Отклонить
+            </button>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if not subscriptions %}
+<div class="empty-state">
+    <div class="empty-icon">📭</div>
+    <h2>Подписки не найдены</h2>
+    <p>Нажмите "Найти подписки" для анализа транзакций</p>
+    <p class="hint">Мы проанализируем историю операций и найдём регулярные платежи</p>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function detectSubscriptions() {
+    try {
+        const btn = event.target;
+        btn.disabled = true;
+        btn.textContent = '⏳ Анализ...';
+        
+        const response = await fetch('/api/transactions');
+        const transactions = await response.json();
+        
+        const detectResponse = await fetch('/api/detect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transactions })
+        });
+        
+        const result = await detectResponse.json();
+        
+        if (result.success) {
+            showNotification(`✅ Найдено ${result.count} подписок!`, 'success');
+            setTimeout(() => location.reload(), 1000);
+        }
+    } catch (error) {
+        console.error('Error:', error);
+        showNotification('❌ Ошибка при обнаружении подписок', 'error');
+    }
+}
+
+function filterSubscriptions() {
+    const category = document.getElementById('categoryFilter').value;
+    const sort = document.getElementById('sortFilter').value;
+    const search = document.getElementById('searchFilter').value.toLowerCase();
+    
+    const grid = document.getElementById('subscriptionsGrid');
+    const cards = Array.from(document.querySelectorAll('.subscription-card'));
+    
+    const visibleCards = cards.filter(card => {
+        const cardCategory = card.dataset.category;
+        const cardName = card.dataset.name;
+        
+        if (category !== 'all' && cardCategory !== category) return false;
+        if (search && !cardName.includes(search)) return false;
+        
+        return true;
+    });
+    
+    visibleCards.sort((a, b) => {
+        if (sort === 'amount') {
+            return parseFloat(b.dataset.amount) - parseFloat(a.dataset.amount);
+        } else if (sort === 'confidence') {
+            const confA = parseFloat(a.dataset.confidence);
+            const confB = parseFloat(b.dataset.confidence);
+            if (confB !== confA) return confB - confA;
+            return a.dataset.name.localeCompare(b.dataset.name);
+        } else if (sort === 'date') {
+            const dateA = a.querySelector('.info-row:nth-child(2) .value').textContent.trim();
+            const dateB = b.querySelector('.info-row:nth-child(2) .value').textContent.trim();
+            return dateA.localeCompare(dateB);
+        }
+        return 0;
+    });
+    
+    cards.forEach(card => card.style.display = 'none');
+    visibleCards.forEach(card => {
+        card.style.display = 'block';
+        grid.appendChild(card);
+    });
+}
+
+function exportToExcel() {
+    const cards = document.querySelectorAll('.subscription-card');
+    let csv = 'Название,Сумма,Периодичность,Следующее списание,Уверенность\n';
+    
+    cards.forEach(card => {
+        const name = card.querySelector('h3').textContent;
+        const amount = card.dataset.amount;
+        const rows = card.querySelectorAll('.info-row .value');
+        const frequency = rows[1].textContent;
+        const nextDate = rows[0].textContent;
+        const confidence = card.querySelector('.confidence-badge').textContent;
+        
+        csv += `${name},${amount},${frequency},${nextDate},${confidence}\n`;
+    });
+    
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'подписки.csv';
+    link.click();
+    
+    showNotification('📊 Экспорт завершён!', 'success');
+}
+
+async function hideSubscription(id) {
+    const card = document.querySelector(`.subscription-card[data-id="${id}"]`);
+    const name = card ? card.querySelector('h3').textContent : 'Подписка';
+    
+    if (!confirm(`Скрыть "${name}"?`)) return;
+    
+    await fetch(`/subscription/${id}/hide`, { method: 'POST' });
+    showNotification('🙈 Подписка скрыта', 'success');
+    setTimeout(() => location.reload(), 500);
+}
+
+async function rejectSubscription(id) {
+    const card = document.querySelector(`.subscription-card[data-id="${id}"]`);
+    const name = card ? card.querySelector('h3').textContent : 'Подписка';
+    
+    if (!confirm(`Отклонить "${name}"?`)) return;
+    
+    await fetch(`/subscription/${id}/reject`, { method: 'POST' });
+    showNotification('❌ Подписка отклонена', 'success');
+    setTimeout(() => location.reload(), 500);
+}
+
+function showNotification(message, type = 'success') {
+    const notification = document.createElement('div');
+    notification.className = `notification notification-${type}`;
+    notification.textContent = message;
+    notification.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        padding: 15px 25px;
+        background: ${type === 'success' ? '#4CAF50' : '#f44336'};
+        color: white;
+        border-radius: 8px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        z-index: 1000;
+        animation: slideIn 0.3s ease;
+    `;
+    
+    document.body.appendChild(notification);
+    setTimeout(() => {
+        notification.style.animation = 'slideOut 0.3s ease';
+        setTimeout(() => notification.remove(), 300);
+    }, 3000);
+}
+
+</script>
+{% endblock %}

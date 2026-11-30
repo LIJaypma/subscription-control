@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}{{ subscription.name }}{% endblock %}
+
+{% block content %}
+<div class="subscription-detail">
+    <div class="detail-header">
+        <a href="/" class="back-link">← Назад к подпискам</a>
+        <h1>{{ subscription.name }}</h1>
+    </div>
+
+    <div class="detail-grid">
+        <div class="detail-card">
+            <h3>Основная информация</h3>
+            <div class="info-list">
+                <div class="info-item">
+                    <span class="label">Провайдер:</span>
+                    <span class="value">{{ subscription.merchant }}</span>
+                </div>
+                <div class="info-item">
+                    <span class="label">Текущая сумма:</span>
+                    <span class="value">{{ "%.2f"|format(subscription.amount) }} ₽</span>
+                </div>
+                <div class="info-item">
+                    <span class="label">Периодичность:</span>
+                    <span class="value">Каждые {{ subscription.frequency_days }} дней</span>
+                </div>
+                <div class="info-item">
+                    <span class="label">Следующее списание:</span>
+                    <span class="value">{{ subscription.next_payment_date.strftime('%d.%m.%Y') if subscription.next_payment_date else 'Неизвестно' }}</span>
+                </div>
+                <div class="info-item">
+                    <span class="label">Уверенность алгоритма:</span>
+                    <span class="value">{{ "%.0f"|format(subscription.confidence * 100) }}%</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="detail-card">
+            <h3>История цен</h3>
+            <div class="price-history">
+                {% for record in price_history %}
+                <div class="price-record">
+                    <span class="date">{{ record.date[:10] }}</span>
+                    <span class="amount">{{ "%.2f"|format(record.amount) }} ₽</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="btn btn-primary" onclick="editSubscription()">
+            ✏️ Редактировать
+        </button>
+        <button class="btn btn-danger" onclick="hideSubscription()">
+            🙈 Скрыть
+        </button>
+        <button class="btn btn-outline" onclick="rejectSubscription()">
+            ❌ Отклонить
+        </button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const subscriptionId = {{ subscription.id }};
+
+async function editSubscription() {
+    const newAmount = prompt('Новая сумма:', {{ subscription.amount }});
+    if (newAmount) {
+        await fetch(`/subscription/${subscriptionId}/edit`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ amount: parseFloat(newAmount) })
+        });
+        location.reload();
+    }
+}
+
+async function hideSubscription() {
+    if (!confirm('Скрыть подписку?')) return;
+    await fetch(`/subscription/${subscriptionId}/hide`, { method: 'POST' });
+    window.location.href = '/';
+}
+
+async function rejectSubscription() {
+    if (!confirm('Отклонить эту находку?')) return;
+    await fetch(`/subscription/${subscriptionId}/reject`, { method: 'POST' });
+    window.location.href = '/';
+}
+</script>
+{% endblock %}

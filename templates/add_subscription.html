@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}Добавить подписку{% endblock %}
+
+{% block content %}
+<div class="form-container">
+    <h1>Добавить подписку вручную</h1>
+    
+    <form id="addSubscriptionForm" class="subscription-form">
+        <div class="form-group">
+            <label for="name">Название подписки *</label>
+            <input type="text" id="name" name="name" required>
+        </div>
+        
+        <div class="form-group">
+            <label for="merchant">Провайдер *</label>
+            <input type="text" id="merchant" name="merchant" required>
+        </div>
+        
+        <div class="form-group">
+            <label for="amount">Сумма (₽) *</label>
+            <input type="number" id="amount" name="amount" step="0.01" required>
+        </div>
+        
+        <div class="form-group">
+            <label for="frequency_days">Периодичность (дней)</label>
+            <input type="number" id="frequency_days" name="frequency_days" value="30">
+        </div>
+        
+        <div class="form-group">
+            <label for="next_payment_date">Дата следующего списания *</label>
+            <input type="datetime-local" id="next_payment_date" name="next_payment_date" required>
+        </div>
+        
+        <button type="submit" class="btn btn-primary">Добавить подписку</button>
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('addSubscriptionForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    
+    const formData = {
+        name: document.getElementById('name').value,
+        merchant: document.getElementById('merchant').value,
+        amount: parseFloat(document.getElementById('amount').value),
+        frequency_days: parseInt(document.getElementById('frequency_days').value),
+        next_payment_date: document.getElementById('next_payment_date').value
+    };
+    
+    try {
+        const response = await fetch('/subscription/add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(formData)
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            alert('Подписка добавлена!');
+            window.location.href = '/';
+        }
+    } catch (error) {
+        console.error('Error:', error);
+        alert('Ошибка при добавлении подписки');
+    }
+});
+</script>
+{% endblock %}
